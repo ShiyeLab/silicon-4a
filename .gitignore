@@ -1,0 +1,12 @@
+/projects/
+/local/
+/out/
+.env
+.env.*
+*.local.json
+*.log
+*.zip
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
