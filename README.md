@@ -12,7 +12,7 @@
 
 用户担任创意总监，决定创作方向并审定成片。
 
-[![硅基4A 官方宣传片](docs/media/cover.png)](https://shiyelab.github.io/silicon-4a/media/silicon-4a.mp4)
+[![播放硅基4A官方宣传片](docs/media/play-cover.webp)](https://shiyelab.github.io/silicon-4a/media/silicon-4a.mp4)
 
 <p align="center">
   这支宣传片由硅基4A完成策划、文案、分镜与制作。<br>
