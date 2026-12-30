@@ -223,6 +223,28 @@ class ProductionTests(unittest.TestCase):
         self.assertEqual((film.parent.parent / "004-preview/委托.md").read_bytes(), original)
         self.assertIn("004-preview", self.cmd("status"))
 
+    def test_craft_travels_with_production(self):
+        craft = (ROOT / "methods/craft.md").read_text(encoding="utf8")
+        self.assertNotIn(craft, self.issue().read_text(encoding="utf8"))
+        for step in ("sample", "film"):
+            path = Path(self.cmd("issue", step, "--task", "制作画面"))
+            text = path.read_text(encoding="utf8")
+            self.assertEqual(text.count(craft), 1)
+            self.assertNotIn("docs/craft.md", text)
+
+        # A project inside a checkout can also resolve the link to runnable examples.
+        for folder in ("tools", "methods", "templates"):
+            shutil.copytree(ROOT / folder, self.base / folder)
+        (self.base / "docs").mkdir()
+        shutil.copyfile(ROOT / "docs/craft.md", self.base / "docs/craft.md")
+        result = subprocess.run([sys.executable, "-B", "tools/production.py", "issue", self.order.name,
+                                 "film", "--task", "制作画面"], cwd=self.base, check=True,
+                                capture_output=True, text=True)
+        path = Path(result.stdout.strip())
+        link = "../../../../docs/craft.md"
+        self.assertIn(f"]({link})", path.read_text(encoding="utf8"))
+        self.assertTrue((path.parent / link).is_file())
+
     def test_production_receives_single_standalone_order(self):
         task = "创意方向与主体已经确定。\n制作带字幕的静帧，保留可编辑图层。"
         self.cmd("issue", "director", "--to-production", fail=True)
@@ -233,6 +255,7 @@ class ProductionTests(unittest.TestCase):
             self.assertEqual(text.count(task), 1)
             self.assertIn("Production", text)
             self.assertIn("画面构思", text)
+            self.assertIn((ROOT / "methods/craft.md").read_text(encoding="utf8"), text)
             self.assertIn("../../script.md", text)
             for method in ("art", "directing"):
                 self.assertNotIn((ROOT / f"methods/{method}.md").read_text(encoding="utf8"), text)

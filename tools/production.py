@@ -85,6 +85,10 @@ def compose(project, step, references, feedback, task="", to_production=False):
         parts.append("按本轮创作意图制作静帧，自主选择工艺。交回实际画面和可接续的源件。")
     else:
         parts.append(read_text(ROOT / "methods" / method))
+    if role == "Production":
+        parts.append(read_text(ROOT / "methods" / "craft.md"))
+        if project.parents[1].resolve() == ROOT and (ROOT / "docs" / "craft.md").is_file():
+            parts.append("镜头工序参考与工具目录见 [制作工艺与工具](../../../../docs/craft.md)。")
     parts.append(read_text(ROOT / "methods" / "fonts.md"))
     if step == "art" or (step == "director" and to_production):
         parts.extend(["选择生图时可参考以下方法。", read_text(ROOT / "methods" / "image-direction.md")])

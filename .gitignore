@@ -10,3 +10,4 @@
 __pycache__/
 *.py[cod]
 .venv/
+/craft/node_modules/
