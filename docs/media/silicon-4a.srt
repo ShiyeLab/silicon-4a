@@ -1,0 +1,84 @@
+1
+00:00:00,100 --> 00:00:03,919
+做宣传片，很多工具只是往现成模板里填字
+Most video tools just cram your work into cookie-cutter templates.
+
+2
+00:00:04,380 --> 00:00:08,849
+硅基4A，是一家由编程智能体组成的开源广告公司
+Silicon 4A is an open-source ad agency—run by coding agents.
+
+3
+00:00:09,200 --> 00:00:10,500
+这里不套固定模板
+No canned templates.
+
+4
+00:00:10,970 --> 00:00:14,024
+你只管放进产品资料，直接开口提要求
+Drop in your docs and direct in plain language—
+
+5
+00:00:14,360 --> 00:00:17,400
+硅基团队像真正的 4A 广告公司一样分工
+your silicon crew works like a real creative agency,
+
+6
+00:00:18,040 --> 00:00:20,794
+从策划、脚本一直做到美术分镜
+taking it from strategy and script to storyboards.
+
+7
+00:00:21,960 --> 00:00:24,720
+到了制作环节，智能体现场写代码
+In production, agents write custom code—
+
+8
+00:00:24,990 --> 00:00:28,149
+驱动多种大模型和本地引擎从零搭景
+driving multimodal models and local engines to build every scene.
+
+9
+00:00:28,440 --> 00:00:32,190
+三维建模、光追材质、高清界面和动态字效
+3D models, ray-traced materials, crisp UI, and kinetic type—
+
+10
+00:00:32,680 --> 00:00:35,067
+每一帧都在本地实打实渲染出来
+all rendered locally, frame by frame.
+
+11
+00:00:35,860 --> 00:00:37,940
+全程不靠视频模型抽盲盒
+No AI video roulette.
+
+12
+00:00:38,220 --> 00:00:43,051
+画面、特效和声音卡准同一条时间线，字字清晰锐利
+Motion, VFX, and sound lock to one timeline—every word stays razor-sharp.
+
+13
+00:00:43,360 --> 00:00:45,170
+成片在本地逐帧校验
+Every frame is locally verified.
+
+14
+00:00:45,820 --> 00:00:50,230
+想换画风、改机位或是换段音乐，只改那一处就行
+Swap any look, camera angle, or score—without re-rendering the rest.
+
+15
+00:00:50,560 --> 00:00:53,720
+把整间 4A 广告公司装进一个开源仓库
+A full creative agency in one open-source repo.
+
+16
+00:00:54,080 --> 00:00:55,961
+创意总监的位置，留给你
+The Creative Director's chair is yours.
+
+17
+00:00:56,360 --> 00:00:57,852
+硅基4A
+Silicon 4A.

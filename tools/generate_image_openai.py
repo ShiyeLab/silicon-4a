@@ -85,9 +85,12 @@ def generate_image(
             body = resp.read()
     except urllib.error.HTTPError as exc:
         exc.close()
-        raise RuntimeError(f"图像接口返回 HTTP {exc.code}。") from None
+        hint = {400: "请核对模型、尺寸、画质和输入格式。", 401: "请核对当前账号的接口凭证。",
+                403: "请核对账号与模型的访问权限。", 404: "请核对所选模型是否可用。",
+                429: "请核对调用频率和账户额度。"}.get(exc.code, "请核对接口服务状态。")
+        raise RuntimeError(f"图像接口返回 HTTP {exc.code}。{hint}") from None
     except (OSError, ValueError, http.client.HTTPException):
-        raise RuntimeError("图像请求未完成，请核对网络和配置。") from None
+        raise RuntimeError("图像请求未完成，请核对执行环境的联网权限、网络和配置。") from None
 
     data = decode_image(body, fmt)
     with out_path.open("xb") as output:

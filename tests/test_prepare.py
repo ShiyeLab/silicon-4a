@@ -16,7 +16,7 @@ class PrepareTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name) / "工作目录"
-        for name in ("templates", "methods", "tools", "docs"):
+        for name in ("templates", "methods", "tools"):
             shutil.copytree(ROOT / name, self.root / name)
         for name in ("AGENTS.md", "README.md", "LICENSE", ".gitignore"):
             shutil.copyfile(ROOT / name, self.root / name)
@@ -32,16 +32,25 @@ class PrepareTests(unittest.TestCase):
             cwd=self.root.parent, capture_output=True, text=True,
         )
         self.assertEqual(process.returncode, 0 if success else 2, process.stderr)
+        return process.stdout
 
     def test_copy_and_resume(self):
         self.assertTrue((self.project / "plans").is_dir())
         self.request.write_text("保留原话", encoding="utf-8")
         self.command("new", "试单", success=False)
         self.assertEqual(self.request.read_text(encoding="utf-8"), "保留原话")
-        for page in self.root.rglob("*.md"):
-            for link in re.findall(r"\]\(([^)]+)\)", page.read_text(encoding="utf-8")):
-                if "://" not in link:
-                    target = page.parent / link
+
+    def test_public_links(self):
+        pages = [ROOT / "README.md", ROOT / "AGENTS.md"]
+        for folder in ("templates", "docs", "methods"):
+            pages.extend((ROOT / folder).rglob("*.md"))
+        for page in pages:
+            page_text = page.read_text(encoding="utf-8")
+            links = re.findall(r"\]\(([^)]+)\)", page_text)
+            links.extend(re.findall(r'(?:src|href)="([^"]+)"', page_text))
+            for link in links:
+                if "://" not in link and not link.startswith("#"):
+                    target = page.parent / link.split("#")[0]
                     self.assertTrue(target.is_dir() if link.endswith("/") else target.is_file(), (page, link))
 
     def test_originals_only(self):
@@ -117,6 +126,17 @@ class PrepareTests(unittest.TestCase):
         self.command("pack", "试单", "--attachments")
         self.assertIn("随单附件", self.result.read_text(encoding="utf-8"))
 
+    def test_external_scope_and_local_inventory(self):
+        self.request.write_text("制作任务", encoding="utf8")
+        (self.project / "brief.md").write_text("内部定价", encoding="utf8")
+        (self.source / "内部文件名.md").write_text("可用的介绍", encoding="utf8")
+        out = self.command("pack", "试单", "--source", "内部文件名.md", "--scope", "不公布单价")
+        self.assertIn("source/内部文件名.md", out)
+        body = self.result.read_text(encoding="utf8")
+        self.assertIn("不公布单价", body)
+        for private in ("内部定价", "内部文件名", "Gemini", "Kimi", "主理方", "Antigravity"):
+            self.assertNotIn(private, body)
+
     def test_plain_request(self):
         self.request.write_text("仅有产品名", encoding="utf-8")
         self.command("pack", "试单")
@@ -157,6 +177,14 @@ class PrepareTests(unittest.TestCase):
         self.assertIn("methods/planning.md", result.stdout)
         self.assertNotIn("projects/", result.stdout)
 
+    def test_other_lead_stays_local(self):
+        self.command("new", "其他分工", "--mode", "另一位主代理")
+        project = self.root / "projects/其他分工"
+        (project / "request.md").write_text("介绍新产品", encoding="utf8")
+        self.command("pack", "其他分工")
+        self.assertEqual((project / "team.txt").read_text(encoding="utf8").strip(), "另一位主代理")
+        self.assertNotIn("另一位主代理", (project / "dispatch.md").read_text(encoding="utf8"))
+
     def test_local_project_and_solo(self):
         workspace = self.root.parent / "工作台"
         workspace.mkdir()
@@ -166,8 +194,8 @@ class PrepareTests(unittest.TestCase):
         (order / "request.md").write_text("庆祝首航", encoding="utf-8")
         self.command("pack", *args)
         content = (order / "dispatch.md").read_text(encoding="utf-8")
-        self.assertIn("Codex", content)
-        self.assertNotIn("反重力", content)
+        self.assertNotIn("Codex", content)
+        self.assertNotIn("Antigravity", content)
         self.assertFalse((self.root / "projects/混合现场").exists())
 
 

@@ -12,6 +12,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import outputs
 
 
+META = dict(width=640, height=360, fps=24, duration_sec=2, has_audio=False,
+            video_codec="h264", audio_codec=None)
+
+
 class OutputTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -29,10 +33,12 @@ class OutputTests(unittest.TestCase):
 
     def report(self, data, passed=True, folder="检查"):
         value = dict(video_sha256=hashlib.sha256(data).hexdigest(), passed=passed,
-                     hard_errors=[] if passed else ["时长不符"])
+                     hard_errors=[] if passed else ["时长不符"], metadata=META,
+                     requirements=dict(size="640x360", fps=24, duration_sec=2, require_audio=False),
+                     review_notes=[], physics_metrics=dict(frame_count=48))
         self.put(folder + "/audit_report.json", json.dumps(value).encode())
 
-    @patch.object(outputs, "probe_video", return_value=dict(width=640, height=360, fps=24, duration_sec=2))
+    @patch.object(outputs, "probe_video", return_value=META)
     def test_inventory_uses_matching_bytes_only(self, probe):
         self.put("production/001-film/画面.mp4", b"original")
         self.put(self.edit, b"new")
@@ -52,7 +58,7 @@ class OutputTests(unittest.TestCase):
         self.assertIn("2 秒 · 640×360 · 24 帧/秒", result)
         self.assertIn("修改时间", result)
         self.assertIn("字节", result)
-        self.assertRegex(result, r"画面.mp4.*同版技术检查通过")
+        self.assertRegex(result, r"画面.mp4.*同版已检项目通过（分辨率、帧率、时长）")
         self.assertRegex(result, r"换轨版.mp4.*同版技术检查未通过")
         for item in ["策划", "脚本", "字幕", "静帧"]:
             self.assertIn(item + " 1 份", result)
@@ -73,7 +79,8 @@ class OutputTests(unittest.TestCase):
         first, second = map(json.loads, self.log.read_text(encoding="utf8").splitlines())
         self.assertEqual(first["files"][0]["sha256"], hashlib.sha256(b"v1").hexdigest())
         self.assertEqual(first["files"][1]["path"], "另剪/字幕.srt")
-        self.assertEqual(first["files"][0]["audit"], "同版技术检查通过")
+        self.assertIn("未复测文件参数", first["files"][0]["audit"])
+        self.assertEqual(first["files"][0]["checks"][0]["decoded_frames"], 48)
         self.assertEqual(second["files"][0]["audit"], "未找到同版报告")
 
     @patch.object(outputs, "probe_video", side_effect=FileNotFoundError)
@@ -92,6 +99,29 @@ class OutputTests(unittest.TestCase):
         del value["hard_errors"]
         report.write_text(json.dumps(value), encoding="utf8")
         self.assertIn("同版技术检查未通过", outputs.inventory(self.project))
+
+    @patch.object(outputs, "probe_video", return_value=META)
+    def test_report_scope_and_missing_evidence(self, probe):
+        self.put(self.edit)
+        self.report(b"test")
+        path = self.project / "检查/audit_report.json"
+        item = json.loads(path.read_text(encoding="utf8"))
+        item["requirements"] = dict(size=None, fps=None, duration_sec=None, require_audio=False)
+        item["review_notes"] = ["0.4 秒闪白"]
+        path.write_text(json.dumps(item), encoding="utf8")
+        outputs.deliver(self.project, [self.edit])
+        registered = json.loads(self.log.read_text(encoding="utf8"))["files"][0]
+        self.assertIn("未指定交付规格", registered["audit"])
+        self.assertEqual(registered["checks"][0]["review_notes"], item["review_notes"])
+        self.assertEqual(registered["measured"], META)
+        self.assertIn("规格不符", outputs.audit([item], dict(META, fps=12)))
+        self.assertIn("读取失败", outputs.audit([item], {}))
+        item["requirements"]["require_audio"] = True
+        self.assertIn("与输出不符", outputs.audit([item], META))
+        brief = {k: item[k] for k in ("video_sha256", "passed", "hard_errors")}
+        path.write_text(json.dumps(brief), encoding="utf8")
+        self.assertIn("报告缺少", outputs.inventory(self.project))
+        self.assertNotIn("通过", outputs.audit([brief], META))
 
     @patch.object(outputs, "probe_video", side_effect=RuntimeError)
     def test_limit(self, probe):

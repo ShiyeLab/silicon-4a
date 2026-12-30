@@ -27,7 +27,7 @@ def main():
     lines = [n for n, line in enumerate(text.splitlines(), 1)
              if PATTERN.search(re.sub(r"[\s*_]+", "", line))]
     for n in lines:
-        print(f"第 {n} 行，请复核是否把内部核验或免责说明写进了稿件。")
+        print(f"第 {n} 行，请复核事实依据和公开范围。内部核验留在 brief.md。")
     return 1 if lines else 0
 
 

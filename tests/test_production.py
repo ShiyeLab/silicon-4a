@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -22,15 +23,15 @@ class ProductionTests(unittest.TestCase):
         for key in ("brief", "script", "state"):
             (self.order / (key + ".md")).write_text("客户原文" + key, encoding="utf8")
 
-    def cmd(self, action, *args, fail=False):
+    def cmd(self, action, *args, fail=False, stdin=None):
         r = subprocess.run([sys.executable, "-B", str(ROOT / "tools/production.py"), action,
-                            self.order.name, *args], cwd=self.base, text=True, capture_output=True,
+                            self.order.name, *args], cwd=self.base, text=True, capture_output=True, input=stdin,
                            env=dict(os.environ, TMPDIR=str(self.base)))
         self.assertEqual(r.returncode, 2 if fail else 0, r.stderr)
         return r.stderr if fail else r.stdout.strip()
 
     def issue(self):
-        dispatch = Path(self.cmd("issue", "--lead", "统筹"))
+        dispatch = Path(self.cmd("issue", "--lead", "主代理"))
         self.slot = sorted((self.order / "production").iterdir())[-1]
         return dispatch
 
@@ -65,12 +66,18 @@ class ProductionTests(unittest.TestCase):
     def media(self, role):
         self.decision()
         (self.slot / "交稿.md").write_text("制作说明", encoding="utf8")
-        (self.slot / "画面.mp4").write_bytes(role.encode())
+        if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+            self.skipTest("需要 ffmpeg 和 ffprobe")
+        movie = self.slot / "画面.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=blue:s=64x48:r=10:d=1",
+                        "-c:v", "mpeg4", movie], check=True)
         audit = self.slot / "audit_report.json"
-        audit.write_text('{"passed":true,"hard_errors":[]}', encoding="utf8")
-        self.record(role, "丙", fail=True)
         audit.write_text(json.dumps(dict(passed=True, hard_errors=[],
-                         video_sha256=hashlib.sha256(role.encode()).hexdigest())), encoding="utf8")
+                         video_sha256=hashlib.sha256(movie.read_bytes()).hexdigest())), encoding="utf8")
+        self.assertIn("报告缺少", self.record(role, "丙", fail=True))
+        subprocess.run([sys.executable, "-B", ROOT / "tools/audit_video.py", movie,
+                        "--out-dir", self.slot, "--size", "64x48", "--fps", "10", "--duration", "1"],
+                       check=True, stdout=subprocess.DEVNULL)
         self.record(role, "丙")
 
     def test_same_agent_and_changed_artifact(self):
@@ -86,7 +93,7 @@ class ProductionTests(unittest.TestCase):
         (self.slot / "交稿.md").write_text("只有文字", encoding="utf8")
         self.record("director", "甲", fail=True)
         self.static("director")
-        self.record("director", "统筹")
+        self.record("director", "主代理")
         (self.slot / "画面/主画面.png").write_bytes(b"changed")
         self.assertIn("作品已变化", self.cmd("status"))
         text = Path(self.cmd("issue", "film")).read_text(encoding="utf8")
@@ -205,32 +212,82 @@ class ProductionTests(unittest.TestCase):
         self.cmd("withdraw", "--reason", "取消首看")
         self.assertIn("暂无交付登记", self.cmd("status"))
 
-    def test_legacy_review_and_delivery(self):
+    def test_read_legacy_without_reissuing(self):
         self.to_sample()
-        for role, reviewer, who in (("sample","preview","丁"), ("film","review","戊")):
-            self.media(role)
-            self.legacy_screen(reviewer)
-            screen = self.issue()
-            self.assertNotIn("客户原文", screen.read_text(encoding="utf8"))
-            self.assertNotIn(str(self.order), str(screen))
-            self.assertEqual({p.name for p in screen.parent.iterdir()}, {"委托.md", "放映.mp4"})
-            self.assertEqual(screen.with_name("放映.mp4").read_bytes(), role.encode())
-            self.decision()
-            leak = screen.parent / "script.md"
-            leak.write_text("内部材料", encoding="utf8")
-            self.cmd("issue", fail=True)
-            leak.unlink()
-            self.record(reviewer, who, "--first-view", fail=True)
-            (self.slot / "首看.md").write_text("首看原话", encoding="utf8")
-            self.record(reviewer, who, fail=True)
-            for old in ("甲", "丙") if role == "sample" else ("丁",):
-                self.record(reviewer, old, "--first-view", fail=True)
-            self.record(reviewer, who, "--first-view")
-            if role == "sample":
-                self.issue()
-        self.assertIn("暂无交付登记", self.cmd("status"))
-        (self.order / "production/005-film/画面.mp4").write_bytes(b"new edit")
-        self.assertIn("请复核", self.cmd("status"))
+        self.media("sample")
+        self.legacy_screen("preview")
+        original = (self.slot / "委托.md").read_bytes()
+        film = self.issue()
+        self.assertEqual(film.parent.name, "005-film")
+        self.assertIn("../003-sample/画面.mp4", film.read_text(encoding="utf8"))
+        self.assertEqual((film.parent.parent / "004-preview/委托.md").read_bytes(), original)
+        self.assertIn("004-preview", self.cmd("status"))
+
+    def test_production_receives_single_standalone_order(self):
+        task = "创意方向与主体已经确定。\n制作带字幕的静帧，保留可编辑图层。"
+        self.cmd("issue", "director", "--to-production", fail=True)
+        for step in ("director", "art"):
+            path = Path(self.cmd("issue", step, "--to-production", "--task", "-", stdin=task))
+            self.assertEqual(list(path.parent.glob("*.md")), [path])
+            text = path.read_text(encoding="utf8")
+            self.assertEqual(text.count(task), 1)
+            self.assertIn("Production", text)
+            self.assertIn("画面构思", text)
+            self.assertIn("../../script.md", text)
+            for method in ("art", "directing"):
+                self.assertNotIn((ROOT / f"methods/{method}.md").read_text(encoding="utf8"), text)
+            saved = json.loads((path.parent / "发单.json").read_text(encoding="utf8"))
+            self.assertEqual(saved["dispatch"], hashlib.sha256(path.read_bytes()).hexdigest())
+        path.write_text("被修改", encoding="utf8")
+        self.assertIn("委托已变化", self.cmd("status"))
+
+    def test_warn_if_task_refers_to_moved_original(self):
+        result = subprocess.run([sys.executable, "-B", ROOT / "tools/production.py", "issue", self.order.name,
+                                 "sample", "--task", "取用[脚本](../../script.md)和[录音](../../audio/旧录音.wav)。"],
+                                cwd=self.base, text=True, capture_output=True, check=True)
+        self.assertIn("旧录音.wav", result.stderr)
+        self.assertNotIn("script.md", result.stderr)
+        self.assertTrue(Path(result.stdout.strip()).is_file())
+
+    def test_trials_keep_approved_files(self):
+        for index in [1, 2]:
+            self.slot = Path(self.cmd("issue", "director")).parent
+            self.static("director")
+            self.record(self.slot.name, "甲")
+        self.slot = Path(self.cmd("issue", "director")).parent
+        self.static("director")
+        body = Path(self.cmd("issue", "art")).read_text(encoding="utf8")
+        for index in [1, 2]:
+            self.assertIn(f"../00{index}-director/画面/", body)
+        self.assertEqual(body.count("本轮评审通过"), 2)
+        self.assertIn("已发单，未登记评审", body)
+
+    def test_edited_return_links_to_decision_without_copying(self):
+        initial = self.issue()
+        self.decision("退回")
+        self.record("director", "甲", "--back", "director")
+        initial.with_name("评审.md").write_text("退回\n后来新写的意见", encoding="utf8")
+        self.cmd("issue", "art")
+        revised = Path(self.cmd("issue", "director")).read_text(encoding="utf8")
+        self.assertIn("评审记录已变化", revised)
+        self.assertIn("../001-director/评审.md", revised)
+        self.assertNotIn("后来新写的意见", revised)
+
+    def test_keep_relatives_at_original_location(self):
+        (self.order / "request.md").write_text("[原始图片](source/照片.png)", encoding="utf8")
+        dispatch = self.issue()
+        self.assertIn("../../request.md", dispatch.read_text(encoding="utf8"))
+        self.assertNotIn("](source/", dispatch.read_text(encoding="utf8"))
+        (self.slot / "原件").mkdir()
+        (self.slot / "原件/字幕.py").write_text("# test", encoding="utf8")
+        decision = self.slot / "评审.md"
+        decision.write_text("退回\n请使用[原字幕](原件/字幕.py)", encoding="utf8")
+        self.record("director", "甲", "--back", "director")
+        next_file = self.issue()
+        text = next_file.read_text(encoding="utf8")
+        self.assertNotIn("](原件/", text)
+        self.assertIn("../001-director/评审.md", text)
+        self.assertTrue((next_file.parent / "../001-director/评审.md").samefile(decision))
 
     def test_rejection_returns_without_reusing_approval(self):
         self.to_sample()
@@ -279,11 +336,10 @@ class ProductionTests(unittest.TestCase):
         (self.order / "team.txt").write_text("codex", encoding="utf8")
         dispatch = Path(self.cmd("issue", "film", "--lead", "丙"))
         text = dispatch.read_text(encoding="utf8")
-        self.assertNotIn("反重力", text)
+        self.assertNotIn("Antigravity", text)
         self.assertIn((ROOT / "methods/fonts.md").read_text(encoding="utf8"), text)
         self.slot = dispatch.parent
         self.media("film")
-        self.cmd("issue", "--shared", fail=True)
         self.assertIn("暂无交付登记", self.cmd("status"))
         changed = Path(self.cmd("issue", "--start", "film"))
         self.assertNotEqual(changed, dispatch)
@@ -292,14 +348,14 @@ class ProductionTests(unittest.TestCase):
 
     def test_read_current_progress_and_mixed(self):
         dispatch = self.issue()
-        self.assertIn("反重力", dispatch.read_text(encoding="utf8"))
+        self.assertNotIn("Antigravity", dispatch.read_text(encoding="utf8"))
         self.assertIn("客户原文state", self.cmd("status"))
 
     def test_only_one_piece_without_full_script(self):
         for key in ("brief.md", "script.md"):
             (self.order / key).unlink()
         (self.order / "request.md").write_text("只交无声舞台投影试片，素材另附。", encoding="utf8")
-        dispatch = Path(self.cmd("issue", "--lead", "统筹", "--only", "sample"))
+        dispatch = Path(self.cmd("issue", "--lead", "主代理", "--only", "sample"))
         self.assertNotIn("script.md", dispatch.read_text(encoding="utf8"))
         self.assertIn((ROOT / "methods/fonts.md").read_text(encoding="utf8"), dispatch.read_text(encoding="utf8"))
         self.slot = dispatch.parent
@@ -309,26 +365,19 @@ class ProductionTests(unittest.TestCase):
         self.media("sample")
         status = self.cmd("status")
         self.assertIn("002-sample  本轮评审通过", status)
-        self.assertNotIn("待统筹交付", status)
+        self.assertNotIn("待主代理交付", status)
         self.cmd("issue", fail=True)
         self.assertTrue(Path(self.cmd("issue", "--start", "sample")).exists())
 
     def test_unclaimed_reassignment_and_lead_change(self):
         initial = self.issue()
-        self.cmd("issue", "--lead", "新统筹", fail=True)
-        self.assertEqual(str(initial), self.cmd("issue", "--shared"))
+        self.cmd("issue", "--lead", "新主代理", fail=True)
+        self.assertEqual(str(initial), self.cmd("issue"))
         self.cmd("withdraw", "--reason", "尚无人接手，换人")
         self.assertTrue(initial.exists())
-        self.slot = Path(self.cmd("issue", "--lead", "新统筹", "--shared")).parent
+        self.slot = Path(self.cmd("issue", "--lead", "新主代理")).parent
         self.static("director")
         self.cmd("withdraw", "--reason", "已交稿", fail=True)
-        self.record("director", "新统筹")
+        self.record("director", "新主代理")
         self.slot = Path(self.cmd("issue", "--start", "film", "--lead", "第三位")).parent
         self.media("film")
-        self.legacy_screen("review")
-        self.cmd("issue")
-        self.decision()
-        (self.slot / "首看.md").write_text("首看意见", encoding="utf8")
-        for name in ("统筹", "新统筹", "第三位"):
-            self.record("review", name, "--first-view", fail=True)
-        self.record("review", "新观众", "--first-view")

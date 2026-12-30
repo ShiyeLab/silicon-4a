@@ -72,7 +72,7 @@ class ImageTests(unittest.TestCase):
         self.env.update(OPENAI_API_KEY="dummy", OPENAI_IMAGE_MODEL="configured")
         self.send.side_effect = urllib.error.HTTPError("unused", 429, "dummy", {}, io.BytesIO(b"details"))
         self.assertEqual(self.run_cli("--prompt", "文字", "--out", str(self.out)),
-                         (1, "图像接口返回 HTTP 429。\n"))
+                         (1, "图像接口返回 HTTP 429。请核对调用频率和账户额度。\n"))
         self.send.assert_called_once()
         self.assertEqual(json.loads(self.send.call_args.args[0].data)["model"], "configured")
         self.assertFalse(self.out.exists())

@@ -7,7 +7,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
-from audit_video import probe_video
+from audit_video import check_specs, probe_video
 
 
 LOG = "交付记录.jsonl"
@@ -87,13 +87,78 @@ def scan(project):
     return works, reports
 
 
-def audit(matches):
+SPEC_NAMES = {"size": "分辨率", "fps": "帧率", "duration_sec": "时长", "require_audio": "有声",
+              "min_lufs": "响度下限", "max_lufs": "响度上限", "max_true_peak": "真峰值上限"}
+
+
+def report_issue(report, actual):
+    """核实报告证据与当前文件。旧版报告若只查音轨，不能证明声音已经测过。"""
+    meta = report.get("metadata")
+    signal = report.get("physics_metrics")
+    required = report.get("requirements")
+    if (not isinstance(meta, dict) or not isinstance(signal, dict) or
+            not isinstance(signal.get("frame_count"), int) or signal["frame_count"] < 1 or
+            not isinstance(required, dict) or not {"size", "fps", "duration_sec", "require_audio"} <= required.keys()
+            or not isinstance(report.get("review_notes"), list)):
+        return "报告缺少解码记录、规格或复核项"
+    try:
+        if min(meta["width"], meta["height"], meta["fps"], meta["duration_sec"]) <= 0:
+            return "报告缺少有效视频参数"
+        if not isinstance(meta["has_audio"], bool):
+            return "报告缺少音轨信息"
+        if actual == {}:
+            return "当前文件参数读取失败"
+        if actual:
+            if (any(actual[k] != meta[k] for k in ("width", "height", "has_audio", "video_codec", "audio_codec"))
+                    or round(actual["fps"], 3) != round(meta["fps"], 3)
+                    or (actual["duration_sec"] and round(actual["duration_sec"], 3) != round(meta["duration_sec"], 3))):
+                return "报告与实测规格不符"
+        sound = report.get("audio_metrics")
+        if report.get("version") == 2 and meta["has_audio"] and (
+                not isinstance(sound, dict) or not isinstance(sound.get("silent"), bool) or
+                not {"integrated_lufs", "true_peak_dbtp", "sample_peak_dbfs", "quiet_spans", "full_scale_sec"} <= sound.keys()):
+            return "报告缺少声音测量"
+        if check_specs(meta, required, sound):
+            return "报告中的委托规格与输出不符"
+    except (KeyError, ValueError, AttributeError, TypeError, ZeroDivisionError):
+        return "报告参数不完整"
+
+
+def audit(matches, actual=None):
     if not matches:
         return "未找到同版报告"
     results = {r["passed"] and not r["hard_errors"] for r in matches}
     if len(results) > 1:
         return "同版报告结论不一"
-    return "同版技术检查通过" if all(results) else "同版技术检查未通过"
+    if not all(results):
+        return "同版技术检查未通过"
+    for report in matches:
+        issue = report_issue(report, actual)
+        if issue:
+            return f"同版报告待复核（{issue}）"
+    scopes = []
+    for report in matches:
+        names = [label for key, label in SPEC_NAMES.items() if report["requirements"].get(key) is not None
+                 and report["requirements"][key] is not False]
+        if "有声" in names and not report.get("audio_metrics"):
+            names[names.index("有声")] = "音轨存在"
+        scope = "、".join(names) or "未指定交付规格"
+        if report["review_notes"]:
+            scope += f"，{len(report['review_notes'])} 项待复核"
+        if scope not in scopes:
+            scopes.append(scope)
+    status = "同版已检项目通过" if actual else "同版报告记载通过，未复测文件参数"
+    return status + "（" + " / ".join(scopes) + "）"
+
+
+def check_record(report, actual):
+    fields = ("requirements", "passed", "hard_errors", "review_notes", "audio_metrics", "metadata")
+    checked = {key: report[key] for key in fields if key in report}
+    signal = report.get("physics_metrics")
+    if isinstance(signal, dict):
+        checked["decoded_frames"] = signal.get("frame_count")
+    checked["verification"] = audit([report], actual)
+    return checked
 
 
 def modified(stat):
@@ -114,7 +179,9 @@ def deliver(project: Path, files: list[str]) -> str:
                      mtime=modified(stat), audit="不适用视频检查")
         if path.suffix.lower() in VIDEOS:
             matches = reports.get(sha, [])
-            entry.update(audit=audit(matches), specs=specs(path, matches))
+            actual = probe(path)
+            entry.update(audit=audit(matches, actual), specs=specs(actual, matches), measured=actual,
+                         checks=[check_record(r, actual) for r in matches])
         after = path.stat()
         if (after.st_size, after.st_mtime_ns) != (stat.st_size, stat.st_mtime_ns):
             raise ValueError(f"文件正在变化，导出结束后再登记 {path.name}")
@@ -145,11 +212,19 @@ def latest(project, log, hashes):
         return [f"最近一次登记无法读取，请核对 {LOG}"]
 
 
-def specs(path, matches):
+def probe(path):
     try:
-        meta = probe_video(path)
+        return probe_video(path)
+    except FileNotFoundError:
+        return None  # 本机没有 ffprobe，保留报告原值。
     except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, ZeroDivisionError, TypeError):
-        meta = next((r["metadata"] for r in matches if r.get("metadata")), {})
+        return {}
+
+
+def specs(actual, matches):
+    if actual == {}:
+        return "视频规格读取失败"
+    meta = actual or next((r["metadata"] for r in matches if r.get("metadata")), {})
     try:
         duration = f"{meta['duration_sec']:g} 秒" if meta.get("duration_sec") else "时长未知"
         return f"{duration} · {meta['width']}×{meta['height']} · {meta['fps']:g} 帧/秒"
@@ -168,8 +243,9 @@ def inventory(project: Path) -> str:
         try:
             stat = path.stat()
             matches = reports.get(hashes.get(path) or digest(path), []) if reports else []
+            actual = probe(path)
             lines.append(f"  {path.relative_to(project).as_posix()} · 修改时间 {modified(stat)} · "
-                         f"{stat.st_size:,} 字节 · {specs(path, matches)} · {audit(matches)}")
+                         f"{stat.st_size:,} 字节 · {specs(actual, matches)} · {audit(matches, actual)}")
         except OSError:
             lines.append(f"  {path.relative_to(project).as_posix()} · 文件不可读")
     for kind, entries in sorted(works.items()):
