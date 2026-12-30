@@ -1,6 +1,6 @@
 # 硅基4A 如何制作自己的宣传片
 
-[返回首页](../README.md) · [观看成片](media/silicon-4a.mp4)
+[返回首页](../README.md) · [观看成片](https://shiyelab.github.io/silicon-4a/media/silicon-4a.mp4)
 
 我们使用硅基4A制作了这支宣传片，以最直观地向诸位展示本项目当前的策划和制作能力。
 
@@ -62,7 +62,7 @@
 
 制作方第二轮交回了十二张彩色分镜。翻看单张静帧能核对构图、配色与字幕可读性，连放有声分镜可以确认台词留白与切镜时长。快切动作是否连贯、踩点准不准，留到动态样段再验证。
 
-[查看十二镜总览](media/boards.jpg) · [播放第二轮有声分镜（配终版混音及字幕）](media/boards.mp4)
+[查看十二镜总览](media/boards.jpg) · [播放第二轮有声分镜（配终版混音及字幕）](https://shiyelab.github.io/silicon-4a/media/boards.mp4)
 
 ## 动态样段
 
@@ -91,13 +91,13 @@
 
 </details>
 
-[观看动态样段（29.4 秒）](media/sample.mp4)
+[观看动态样段（29.4 秒）](https://shiyelab.github.io/silicon-4a/media/sample.mp4)
 
 ## 审片与返修
 
 样段通过了[技术检查](../tools/audit_video.py)，解码、帧数和亮度信号都正常。画面也通过了评审。[原速试听](../methods/review.md)时，“卡准同一条时间线”里的“卡”字后面却多了一处停顿。
 
-[听重录前样段（第 17 秒起）](media/sample.mp4#t=17) · [听重录后成片（第 38 秒起）](media/silicon-4a.mp4#t=38)
+[听重录前样段（第 17 秒起）](https://shiyelab.github.io/silicon-4a/media/sample.mp4#t=17) · [听重录后成片（第 38 秒起）](https://shiyelab.github.io/silicon-4a/media/silicon-4a.mp4#t=38)
 
 导演接着复听全片十句旁白，发现第一句和第三句里的“模板”读音不一致。重新录音修正断句并统一读音后，更新了全片混音与字幕时码。
 
@@ -109,7 +109,7 @@
 
 最终交付的双语字幕版和无字幕版都有声音，各有高码率母版和网页版 MP4，另附一份可编辑的 SRT 字幕文件。本地同时保留音频分轨、分镜、三维工程、合成程序和全套净帧，供后续修改。
 
-[观看双语成片（MP4）](media/silicon-4a.mp4) · [中英双语字幕（SRT）](media/silicon-4a.srt)
+[观看双语成片（MP4）](https://shiyelab.github.io/silicon-4a/media/silicon-4a.mp4) · [中英双语字幕（SRT）](media/silicon-4a.srt)
 
 ## 字体与设计参考
 

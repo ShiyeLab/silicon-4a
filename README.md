@@ -12,11 +12,11 @@
 
 用户担任创意总监，决定创作方向并审定成片。
 
-[![硅基4A 官方宣传片](docs/media/cover.png)](docs/media/silicon-4a.mp4)
+[![硅基4A 官方宣传片](docs/media/cover.png)](https://shiyelab.github.io/silicon-4a/media/silicon-4a.mp4)
 
 <p align="center">
   这支宣传片由硅基4A完成策划、文案、分镜与制作。<br>
-  60 秒 · 中英双语 · <a href="docs/media/silicon-4a.mp4">播放 MP4</a> · <a href="docs/making-of.md">制作案例</a>
+  60 秒 · 中英双语 · <a href="https://shiyelab.github.io/silicon-4a/media/silicon-4a.mp4">播放 MP4</a> · <a href="docs/making-of.md">制作案例</a>
 </p>
 
 ## 工程特点
